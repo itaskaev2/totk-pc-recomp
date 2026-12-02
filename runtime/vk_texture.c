@@ -1550,11 +1550,13 @@ static int small_pending;
 static uint64_t wb_limit = WB_SMALL_DEFAULT;
 static int wb_trace;
 static int wb_cfg_read;
+static uint32_t wb_cut_map;   // the grass cut map's width and height when grass_range scales it, else 0
 
 static void wb_cfg_init(void) {
     if (wb_cfg_read) return;
     int v = cfg_int("TOTK_WB_FENCE_LIMIT");
     wb_limit = v < 0 ? 0 : (uint64_t)v;
+    wb_cut_map = res_grass_cut_map_size();
     wb_trace = (rt_trace & RT_TRACE_GFX) != 0;
     wb_cfg_read = 1;
     if (wb_limit != WB_SMALL_DEFAULT) rt_log("vk: fence write-back limit %llu bytes", (unsigned long long)wb_limit);
@@ -1564,7 +1566,16 @@ static void wb_cfg_init(void) {
 // read: in Hyrule Field three 256x256 RGBA8 targets and a 256x256 RG8 one, which cost 2.7 ms a frame to write back.
 // TotK's 260x260 RG8 grass maps, which its fire spread reads after a fence wait (#132), are drawn once per change, or
 // up to 9 frames in a row while a tile loads.
-static int wb_wanted(const Tex *e) { return e->t.L.size <= wb_limit || e->run < WB_RUN; }
+// The exception is the grass cut map (vk_texture_small_dirty): drawn every frame and read by the CPU. At the game's
+// 128x128 it fits the default limit; grass_range scales it past the limit (192x192 at 150), so it is matched by its
+// scaled size (wb_cut_map), RGBA8 and the pitch-linear layout the CPU reads it in. The other every-frame targets of
+// these sizes are block linear (the 512x512 RGBA8 one at grass_range 400), except a 256x256 linear RGBA8 target that
+// grass_range does not scale: it goes back too while the cut map is 256x256 (grass_range 188 to 212).
+static int wb_wanted(const Tex *e) {
+    if (e->t.L.size <= wb_limit || e->run < WB_RUN) return 1;
+    return wb_cut_map && e->t.d.width == wb_cut_map && e->t.d.height == wb_cut_map &&
+           e->t.d.format == NVN_FORMAT_RGBA8 && (e->t.d.flags & NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET);
+}
 
 // TOTK_WB_EAGER (wb_eager; 0, 1 or check, default 1). The fence write-back (write_back_n) read a target's image through
 // a staging copy submitted at that moment, which queued behind the frame already on the GPU and held the game thread
@@ -2674,8 +2685,8 @@ void vk_texture_write_back(uint64_t addr, uint64_t size) {
 // CPU code reads the pool bytes without nvnMemoryPoolInvalidateMappedRange (cut reactions: blades, insects, the cut
 // itself). On the Switch the bytes are there once the frame's fence has passed. So when the
 // CPU waits for a fence, mirrored targets rendered by work up to that fence go back to their storage (wb_wanted:
-// targets over wb_limit only when not drawn every frame), unless the CPU rewrote it since. Targets drawn every frame
-// still go back on an invalidate, memcpy or ReadTexels.
+// targets over wb_limit only when not drawn every frame, the cut map at any grass_range), unless the CPU rewrote it
+// since. Targets drawn every frame still go back on an invalidate, memcpy or ReadTexels.
 int vk_texture_small_dirty(void) { return __atomic_load_n(&small_pending, __ATOMIC_ACQUIRE); }
 
 // TOTK_TRACE=gfx: a dirty target the fence write-back leaves alone because it is over the limit and drawn every frame

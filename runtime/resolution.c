@@ -575,6 +575,10 @@ static void res_shadow_range(void) {
     rt_log("resolution: shadow cascades end at %g, %g, %g and %g m", d[0], d[1], d[2], d[3]);
 }
 
+// The smaller grass texture, the cut map, once grass_range scales it; 0 while the game's 128x128 stands.
+static uint32_t grass_cut_map;
+uint32_t res_grass_cut_map_size(void) { return grass_cut_map; }
+
 // The grass map's values on page +128..+144 (the grass patch set): extent, step, the two texture sizes, and the
 // half extent main+0x206340c picks instead of the extent. On 1.1.0, +148 holds the reciprocal distance scale for
 // blade and cross-grass selection. Texture sizes stay multiples of 32.
@@ -596,6 +600,7 @@ static void res_grass_range(void) {
         memcpy(page + 148, &inverse, sizeof inverse);
     }
     rt_patch_switch(set, 1);
+    grass_cut_map = t[1];
     rt_log("resolution: grass map %g m, textures %ux%u and %ux%u (TOTK_GRASS_RANGE=%d)", f[0], t[0], t[0], t[1], t[1],
            pct);
 }
