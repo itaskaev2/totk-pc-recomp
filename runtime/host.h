@@ -338,7 +338,7 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n, int *
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
 void res_heapdef_served(void);                             // romfs.c serves the grown table
 void res_init(void);                                       // after rt_patches_init: the patch page and the sets
-float res_dlss_lod_bias(void);                             // TOTK_DLSS upscaling: texture LOD bias (<= 0)
+float res_dlss_lod_bias(void);                             // FSR, XeSS: texture LOD bias of the mode's share (<= 0)
 int res_dlss_mode(const char *mode);                       // TOTK_DLSS changed while running: new scene size
 int res_dlss_dll(void);                                    // the DLSS library is next to the executable
 int res_ffx_dlls(void);                                    // AMD's two FSR 4 libraries are (Windows; 0 elsewhere)

@@ -164,7 +164,9 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   first draw, and the generated frame is an RGBA16F image the same compute pass encodes.
 - DLAA (`vk_dlaa.c`, `dlaa`, off by default). NVIDIA DLSS at the scene's own size, through the driver's NGX core loaded
   at run time (no SDK code compiled in). It runs on the R11G11B10F light target right before the bloom chain's first
-  pass, so post effects and the HUD read the anti-aliased picture. The scene's draws get a sub-pixel Halton viewport
+  pass, so post effects and the HUD read the anti-aliased picture. With the scene below the output's size (a mode of
+  `dlss`, or `render_scale`) the material samplers, those of the ground and the rocks included, get NVIDIA's texture
+  bias log2(scene / output) - 1, the -1 from `dlss_lod_bias`. The scene's draws get a sub-pixel Halton viewport
   jitter; camera motion vectors are reprojected from the scene depth through this and last frame's view-projection of
   the scene camera block (constant bank c4), in double precision on the CPU. Per-object motion (`dlaa_objmv`,
   `vk_mvprev.c`, the per-object section of `vk_exec_draw.c`, translator patch 0015): solid scene draws whose position

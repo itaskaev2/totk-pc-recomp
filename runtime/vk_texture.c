@@ -3338,24 +3338,35 @@ void vk_sampler_register(int id, const samp_par *s) {
 }
 
 // DLSS or FSR 3.1 upscaling (vk_sampler_dlss_bias): the scene's material textures, the filtered mipmapped ones that repeat, are
-// sampled for the output's resolution; clamped ones (post effects, LUTs, the UI) keep the game's bias.
+// sampled for the output's resolution; clamped ones (post effects, LUTs, the UI) keep the game's bias. With DLSS also
+// those that take the nearest mip, the ground and the rocks: make_sampler's anisotropy counts both filters as surface
+// textures too.
 static float dlss_bias;
+static int dlss_nearest_mip;
 
 static int dlss_biased(const samp_par *k) {
     int rep_s = k->ws == NVN_WRAP_MODE_REPEAT || k->ws == NVN_WRAP_MODE_MIRRORED_REPEAT;
     int rep_t = k->wt == NVN_WRAP_MODE_REPEAT || k->wt == NVN_WRAP_MODE_MIRRORED_REPEAT;
-    return !k->cmp_mode && k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR && (rep_s || rep_t);
+    int mips = k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR ||
+               (dlss_nearest_mip && k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST);
+    return !k->cmp_mode && mips && (rep_s || rep_t);
 }
 
-void vk_sampler_dlss_bias(float b) {
+void vk_sampler_dlss_bias(float b, int nearest_mip) {
+    int n = 0, of = 0;
     lock();
-    if (b != dlss_bias) {
-        dlss_bias = b;
-        for (int i = 0; i < nsslots; i++) sslots[i].s = sslots[i].sp = VK_NULL_HANDLE;   // looked up again (the key moves)
+    int moved = b != dlss_bias;
+    if (moved) {
+        dlss_bias = b, dlss_nearest_mip = nearest_mip;   // the engine is fixed for the run: the flag never changes alone
+        for (int i = 0; i < nsslots; i++) {
+            sslots[i].s = sslots[i].sp = VK_NULL_HANDLE;   // looked up again (the key moves)
+            if (sslots[i].used) of++, n += dlss_biased(&sslots[i].p);
+        }
         samp_gen_bump();
         vk_bind_epoch_bump();
     }
     unlock();
+    if (moved) rt_log("vk: texture LOD bias %.3f for the scene upscaler, on %d of %d samplers", b, n, of);
 }
 
 // Caller holds the lock.

@@ -2194,11 +2194,13 @@ void vk_dlaa_pass(VkExec *ex) {
 }
 
 // TOTK_DLSS, read at each present (the menu switches it live): the scene size of the mode (resolution.c) and the
-// texture bias that goes with it while the upscaler runs. DLSS below native takes NVIDIA's log2(scene / output) - 1
-// (DLSS Programming Guide 310.6, 3.5), the -1 from TOTK_DLSS_LOD_BIAS (-1 to 0: the guide's range for scenes that
-// flicker); dlaa keeps the game's bias. FSR 3.1 and FSR 4 take AMD's log2(scene / output) - 1 (FidelityFX FSR 3
-// upscaler docs, "Mipmap biasing"), so -1 also in place. The bias follows the settings and the upscaler going on or
-// off; the engine is fixed for the run.
+// texture bias that goes with it while the upscaler runs. DLSS with the scene below the output's size, by its mode or by
+// render_scale, takes NVIDIA's log2(scene / output) - 1 (DLSS Programming Guide 310.6, 3.5), the -1 from
+// TOTK_DLSS_LOD_BIAS (-1 to 0: the guide's range for scenes that flicker); a scene at the output's size or above keeps
+// the game's bias. The sizes are the configured ones, not the dynamic resolution's: samplers live until shutdown, so
+// the bias must not follow each step. FSR 3.1 and FSR 4 take AMD's log2(scene / output) - 1 (FidelityFX FSR 3 upscaler
+// docs, "Mipmap biasing") from the mode's share, so -1 also in place; XeSS the mode's share and the same setting. The
+// bias follows the settings and the upscaler going on or off; the engine is fixed for the run.
 static void dlss_mode(void) {
     static char mode[32];
     static unsigned seen;   // the cfg_version read, + 1 (0: never); the present thread alone
@@ -2217,11 +2219,17 @@ static void dlss_mode(void) {
     float b = 0.0f;
     int e = vk_upscaler_engine();
     if (dl_active()) {
-        b = res_dlss_lod_bias();
-        if (e == UPSCALER_FSR3 || e == UPSCALER_FSR4) b -= 1.0f;
-        else if (b < 0) b += dlss_extra;
+        if (e == UPSCALER_DLSS) {
+            unsigned o[2], s[2];
+            res_sizes(o, s);
+            if (s[0] < o[0]) b = (float)log2((double)s[0] / o[0]) + dlss_extra;
+        } else {
+            b = res_dlss_lod_bias();
+            if (e == UPSCALER_FSR3 || e == UPSCALER_FSR4) b -= 1.0f;
+            else if (b < 0) b += dlss_extra;
+        }
     }
-    if (b != bias) bias = b, vk_sampler_dlss_bias(b);
+    if (b != bias) bias = b, vk_sampler_dlss_bias(b, e == UPSCALER_DLSS);
 }
 
 
